@@ -76,6 +76,20 @@
             <p id="route-step"></p>
             <small id="route-cargo"></small>
           </div>
+          <section id="experiment" class="route experiment" aria-labelledby="experiment-title" hidden>
+            <h2 id="experiment-title">Banco de pruebas</h2>
+            <p id="experiment-goal"></p>
+            <div class="experiment-controls">
+              <label for="ramp-height">Altura
+                <select id="ramp-height"><option value="1">Baja (1)</option><option value="2">Media (2)</option><option value="3">Alta (3)</option></select>
+              </label>
+              <label for="track-surface">Superficie
+                <select id="track-surface"><option value="1">Lisa</option><option value="2">Intermedia</option><option value="3">Rugosa</option></select>
+              </label>
+              <button type="button" id="launch-trial">Soltar el carro</button>
+            </div>
+            <ol id="trial-log" class="trial-log" aria-label="Ensayos realizados" aria-live="polite"></ol>
+          </section>
           <div id="stats" class="stats" aria-label="Estado del mundo"></div>
           <p id="feedback" class="feedback" aria-live="polite"></p>
           <details open class="station-guide">
@@ -91,9 +105,9 @@
         <p>Convierte un tema o tus apuntes en un desafío jugable.</p>
         <form id="form">
           <label for="topic">Tema o apuntes</label>
-          <textarea id="topic" required minlength="10" maxlength="12000" placeholder="Ej. El ciclo del agua y su papel en un ecosistema"></textarea>
-          <label class="file-label" for="file">Adjuntar apuntes (.txt o .md)</label>
-          <input type="file" id="file" accept=".txt,.md,text/plain,text/markdown">
+          <textarea id="topic" maxlength="12000" placeholder="Ej. El ciclo del agua y su papel en un ecosistema"></textarea>
+          <label class="file-label" for="file">Adjuntar apuntes (.txt, .md o .pdf)</label>
+          <input type="file" id="file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf">
           <button id="generate" type="submit">Generar misión</button>
         </form>
         <button type="button" id="demo" class="secondary">Cargar demo de la reserva</button>

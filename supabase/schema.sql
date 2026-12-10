@@ -9,7 +9,7 @@ alter table public.learning_games enable row level security;
 revoke all on public.learning_games from anon, authenticated;
 grant select,insert,delete on public.learning_games to service_role;
 insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
-values ('playlearn-sources','playlearn-sources',false,20000,array['text/plain'])
+values ('playlearn-sources','playlearn-sources',false,2097152,array['text/plain','application/pdf'])
 on conflict (id) do nothing;
 
 create table if not exists public.generation_quota (

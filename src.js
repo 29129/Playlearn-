@@ -1,6 +1,8 @@
 import { applyAction, initialState, meetsTarget, missionComplete, validateGame } from './lib/game.js';
 import { demo } from './lib/demo.js';
 import { createWorld } from './lib/world.js';
+import { deliverAt, newMechanicState, stationsFor, surfaces, tryExperiment } from './lib/mechanics.js';
+import { MAX_PDF_BYTES, MAX_SOURCE_CHARS, MAX_TEXT_BYTES } from './lib/source-limits.js';
 
 const $ = id => document.getElementById(id);
 const gamePanel = document.querySelector('.game');
@@ -18,7 +20,9 @@ const stationColors = ['#79efb7', '#78caff', '#ffca77', '#d6afff'];
 const heldKeys = new Map();
 const heldPointers = new Map();
 
-let game, state, world;
+let game, state, world, stations, pdfFile;
+let experimentOpen = false;
+let trialRunning = false;
 let nearby = -1;
 let finished = false;
 let missionRevision = 0;
@@ -47,7 +51,7 @@ function showInteraction() {
  const button = $('interact');
  button.disabled = finished || nearby < 0;
  button.textContent = finished ? 'Misión finalizada'
-  : nearby < 0 ? 'Acércate a una estación' : game.actions[nearby].name;
+  : nearby < 0 ? 'Acércate a una estación' : stations[nearby].name;
 }
 
 function showStats() {
@@ -72,40 +76,75 @@ function showStats() {
 }
 
 function showState() {
+ const mechanic = game.mechanic;
  const next = game.route?.[state.progress];
- $('turn').textContent = 'Turno ' + state.turns + ' / ' + game.turns;
- if (game.route) {
+ const experiment = mechanic?.type === 'experiment';
+ $('turn').textContent = (experiment ? 'Ensayo ' : 'Turno ') + state.turns + ' / ' + game.turns;
+ if (mechanic?.type === 'delivery') {
+  $('route-count').textContent = state.delivered.length + ' / 2';
+  $('route-step').textContent = 'Lee las pistas de las estaciones. Para devolver un objeto, acciona otra vez su punto de recogida.';
+  $('route-cargo').textContent = state.held === null ? 'Inventario vacío' : 'En mano: ' + mechanic.jobs[state.held].item;
+ } else if (game.route) {
   $('route-count').textContent = state.progress + ' / ' + game.route.length;
   $('route-step').textContent = next
    ? 'Estación ' + (next.station + 1) + ' · ' + next.instruction
    : 'Ruta completa. Comprueba las metas del mundo.';
   $('route-cargo').textContent = state.progress ? game.route[state.progress - 1].result : '';
  }
+ if (experiment) {
+  const nearBench = !world || nearby === 0;
+  $('experiment').hidden = false;
+  $('experiment-goal').textContent = 'Detén el carro entre ' + mechanic.min + ' y ' + mechanic.max
+   + ' m simulados. Cambia una variable por ensayo para comparar resultados.'
+   + (nearBench ? '' : ' Acércate al banco de pruebas para ensayar.');
+  for (const id of ['ramp-height', 'track-surface', 'launch-trial']) {
+   $(id).disabled = !experimentOpen || !nearBench || finished || trialRunning;
+  }
+  if ($('trial-log').childElementCount !== state.trials.length) {
+   $('trial-log').replaceChildren(...state.trials.map(({ height, resistance, distance }) => {
+    const row = document.createElement('li');
+    row.textContent = 'Altura ' + height + ' · superficie ' + surfaces[resistance - 1].label.toLowerCase() + ' → ' + distance + ' m';
+    return row;
+   }));
+  }
+ }
  Array.from($('actions').children).forEach((item, index) => {
   item.toggleAttribute('data-next', next?.station === index);
   const action = item.querySelector('button');
   if (action) action.disabled = finished;
  });
- world?.sync(state.values, state.progress, next?.station, game.route?.length ?? 0);
+ if (mechanic) {
+  world?.syncMechanic(state);
+ } else {
+  world?.sync(state.values, state.progress, next?.station, game.route?.length ?? 0);
+  showStats();
+ }
  showInteraction();
- showStats();
 }
 
 function start(spec) {
  missionRevision++;
  game = spec;
- state = initialState(game);
+ stations = stationsFor(game);
+ state = game.mechanic ? newMechanicState() : initialState(game);
+ experimentOpen = trialRunning = false;
+ $('experiment').hidden = true;
+ $('trial-log').replaceChildren();
+ $('ramp-height').value = '1';
+ $('track-surface').value = '1';
+ $('stats').hidden = Boolean(game.mechanic);
  nearby = -1;
  finished = false;
  clearMovement();
  $('title').textContent = game.title;
  $('mission').textContent = game.mission;
  $('mission-mode').textContent = game === demo ? 'Misión de demostración' : 'Misión generada';
- $('route').hidden = !game.route;
+ $('route').hidden = !game.route && game.mechanic?.type !== 'delivery';
+ $('route').querySelector('.eyebrow').textContent = game.mechanic?.type === 'delivery' ? 'Entregas' : 'Ruta de misión';
  $('feedback').textContent = world
   ? 'Explora el mapa y acércate a una estación para actuar.'
   : 'Vista 3D no disponible. Usa el listado de estaciones para jugar.';
- $('actions').replaceChildren(...game.actions.map((action, index) => {
+ $('actions').replaceChildren(...stations.map((action, index) => {
   const item = document.createElement('li');
   item.className = 'station';
   item.style.setProperty('--station-color', stationColors[index]);
@@ -130,9 +169,25 @@ function start(spec) {
 }
 
 function interact(index = nearby) {
- if (finished || !game.actions[index]) return;
+ if (finished || !stations[index]) return;
  if (world && nearby !== index) {
   $('feedback').textContent = 'Acércate a la estación ' + (index + 1) + ' para interactuar.';
+  return;
+ }
+ if (game.mechanic?.type === 'delivery') {
+  const previous = state;
+  const update = deliverAt(game, state, index);
+  state = update.state;
+  if (update.feedback) $('feedback').textContent = update.feedback;
+  if (state.delivered.length > previous.delivered.length) world?.activate(index);
+  updateResult();
+  return;
+ }
+ if (game.mechanic?.type === 'experiment') {
+  experimentOpen = true;
+  showState();
+  $('ramp-height').scrollIntoView({ block: 'nearest' });
+  $('ramp-height').focus({ preventScroll: true });
   return;
  }
  const before = state;
@@ -145,19 +200,47 @@ function interact(index = nearby) {
  });
  const routeResult = state.progress > before.progress ? game.route[before.progress].result : null;
  $('feedback').textContent = [action.explanation, routeResult, ...deltas].filter(Boolean).join(' · ');
- const won = missionComplete(game, state);
+ updateResult();
+}
+
+function updateResult() {
+ const won = game.mechanic ? state.won : missionComplete(game, state);
  finished = won || state.turns === game.turns;
  showState();
  if (finished) {
   clearMovement();
   $('result-icon').textContent = won ? '✓' : '↻';
-  $('result-turns').textContent = state.turns + ' / ' + game.turns + ' turnos';
-  $('result-title').textContent = won ? '¡Misión completada!' : 'Se agotaron los turnos';
-  $('result-lesson').textContent = won ? game.lesson : 'Revisa la ruta y las metas del mundo para probar otra estrategia.';
+  $('result-turns').textContent = state.turns + ' / ' + game.turns + (game.mechanic?.type === 'experiment' ? ' ensayos' : ' turnos');
+  $('result-title').textContent = won ? '¡Misión completada!'
+   : game.mechanic?.type === 'experiment' ? 'Se agotaron los ensayos' : 'Se agotaron los turnos';
+  $('result-lesson').textContent = game.mechanic
+   ? $('feedback').textContent + ' ' + game.lesson
+   : won ? game.lesson : 'Revisa la ruta y las metas del mundo para probar otra estrategia.';
   result.returnValue = '';
   result.showModal();
  }
 }
+
+$('launch-trial').onclick = () => {
+ if (finished || trialRunning || !experimentOpen || (world && nearby !== 0)) return;
+ const update = tryExperiment(game, state, Number($('ramp-height').value), Number($('track-surface').value));
+ if (!update.trial) return;
+ const revision = missionRevision;
+ state = update.state;
+ $('feedback').textContent = update.trial.distance + ' m. ' + update.feedback;
+ if (world) {
+  trialRunning = true;
+  world.runTrial(update.trial, () => {
+   if (revision !== missionRevision) return;
+   trialRunning = false;
+   updateResult();
+  });
+  // The world can finish immediately when reduced motion is enabled.
+  if (trialRunning) showState();
+ } else {
+  updateResult();
+ }
+};
 
 function inGame(event) {
  if (event.target.closest('input, textarea, select, [contenteditable]')) return false;
@@ -218,14 +301,29 @@ $('demo').onclick = () => {
 
 $('file').onchange = async () => {
  const file = $('file').files[0];
- if (!file) return;
- if (file.size > 20000) {
-  $('status').textContent = 'Máximo 20 KB de texto.';
+ pdfFile = null;
+ if (!file) {
+  $('status').textContent = '';
+  return;
+ }
+ const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+ if (file.size > (isPdf ? MAX_PDF_BYTES : MAX_TEXT_BYTES)) {
+  $('status').textContent = isPdf ? 'Máximo 2 MiB por PDF.' : 'Máximo 20 KB de texto.';
+  $('file').value = '';
+  return;
+ }
+ if (isPdf) {
+  pdfFile = file;
+  $('status').textContent = 'PDF adjunto. Se extraerá el texto al generar la misión (máximo 20 páginas).';
+  return;
+ }
+ if (!/\.(txt|md)$/i.test(file.name) && !['text/plain', 'text/markdown'].includes(file.type)) {
+  $('status').textContent = 'Adjunta un PDF, TXT o Markdown.';
   $('file').value = '';
   return;
  }
  try {
-  const content = (await file.text()).slice(0, 12000);
+  const content = (await file.text()).slice(0, MAX_SOURCE_CHARS);
   if ($('file').files[0] !== file) return;
   $('topic').value = content;
   $('status').textContent = 'Apuntes cargados.';
@@ -234,11 +332,21 @@ $('file').onchange = async () => {
  }
 };
 
+async function pdfAsBase64(file) {
+ return new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.split(',')[1]);
+  reader.onerror = () => reject(Error('No se pudo leer el PDF.'));
+  reader.readAsDataURL(file);
+ });
+}
+
 $('form').onsubmit = async event => {
  event.preventDefault();
  const topic = $('topic').value.trim();
- if (topic.length < 10) {
-  $('status').textContent = 'Describe el tema con al menos 10 caracteres.';
+ const source = pdfFile;
+ if (!source && topic.length < 10) {
+  $('status').textContent = 'Describe el tema con al menos 10 caracteres o adjunta un PDF.';
   return;
  }
  const requestedDuring = missionRevision;
@@ -249,12 +357,15 @@ $('form').onsubmit = async event => {
   const response = await fetch('/api/generate', {
    method: 'POST',
    headers: { 'Content-Type': 'application/json' },
-   body: JSON.stringify({ topic })
+   body: JSON.stringify(source ? { topic, pdf: await pdfAsBase64(source) } : { topic })
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !validateGame(data?.game)) {
    throw Error(data?.error || 'No se pudo generar una misión jugable.');
   }
+  const savedMessage = data.sourceFormat === 'text'
+   ? 'Misión guardada con el texto extraído. El almacenamiento aún no admite el PDF original.'
+   : 'Misión generada y guardada en Supabase.';
   if (missionRevision !== requestedDuring || state !== stateAtRequest || result.open) {
    // Keep the active mission if the player continued while generation was pending.
    const load = document.createElement('button');
@@ -262,14 +373,14 @@ $('form').onsubmit = async event => {
    load.textContent = 'Jugar la misión generada';
    load.onclick = () => {
     start(data.game);
-    $('status').textContent = 'Misión cargada.';
+    $('status').textContent = savedMessage;
     gamePanel.scrollIntoView({ block: 'start' });
    };
    $('status').replaceChildren(load);
    return;
   }
   start(data.game);
-  $('status').textContent = 'Misión generada y guardada en Supabase.';
+  $('status').textContent = savedMessage;
   gamePanel.scrollIntoView({ block: 'start' });
  } catch (error) {
   $('status').textContent = error.message + ' Puedes jugar la demo.';
@@ -282,7 +393,8 @@ try {
  world = createWorld($('stage'), $('radar'), {
   onNearby(index) {
    nearby = index;
-   showInteraction();
+   if (game.mechanic?.type === 'experiment') showState();
+   else showInteraction();
   },
   onSelect: interact
  });

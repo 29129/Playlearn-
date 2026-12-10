@@ -99,3 +99,17 @@ dialog::backdrop { background: #071512ba; backdrop-filter: blur(4px); }
 .radar span.is-target { color: #182d25; background: var(--accent); }
 .radar i { width: 9px; height: 9px; border: 2px solid #382a22; background: #ffd291; }
 .no-webgl .radar { display: none; }
+
+.experiment[hidden], .stats[hidden] { display: none; }
+.experiment { margin-bottom: 12px; }
+.experiment h2 { font-size: 1rem; margin-bottom: 5px; }
+.experiment-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.experiment-controls label { flex: 1 1 115px; font-weight: 700; font-size: .8rem; }
+.experiment-controls select {
+ display: block; width: 100%; min-height: 42px; margin-top: 4px; border: 1px solid var(--line);
+ border-radius: 8px; background: #142328; color: #eef6f0; font: inherit; padding: 6px;
+}
+.experiment-controls button { min-height: 42px; }
+.trial-log { padding-left: 20px; margin: 10px 0 0; color: var(--muted); font-size: .85rem; }
+.trial-log:empty { display: none; }
+.radar [hidden] { display: none; }
