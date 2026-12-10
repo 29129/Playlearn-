@@ -27,6 +27,97 @@ let nearby = -1;
 let finished = false;
 let missionRevision = 0;
 
+ // Optional synthesized sound and visual feedback; no external assets.
+ let audioEnabled = false, audioContext;
+ const audioToggle = document.createElement('button');
+ audioToggle.type = 'button';
+ audioToggle.className = 'secondary playlearn-audio';
+ audioToggle.setAttribute('aria-pressed', 'false');
+ audioToggle.textContent = '♪ Sonido: no';
+ const header = gamePanel.querySelector('.game-header');
+ header.append(audioToggle);
+ audioToggle.addEventListener('click', () => {
+  if (audioEnabled) {
+   audioEnabled = false;
+   audioToggle.setAttribute('aria-pressed', 'false');
+   audioToggle.textContent = '♪ Sonido: no';
+   return;
+  }
+  try {
+   const Context = window.AudioContext || window.webkitAudioContext;
+   if (!Context) return;
+   audioContext ??= new Context();
+   audioContext.resume().catch(() => {});
+   audioEnabled = true;
+   audioToggle.setAttribute('aria-pressed', 'true');
+   audioToggle.textContent = '♪ Sonido: sí';
+   playCue('step');
+  } catch { /* Sound must never block gameplay. */ }
+ });
+ function playCue(kind) {
+  if (!audioEnabled || !audioContext) return;
+  try {
+   if (audioContext.state !== 'running') { audioContext.resume().catch(() => {}); return; }
+   const notes = { step: [440, 587], good: [523, 659, 784], retry: [330, 247], win: [523, 659, 784, 1047] }[kind] || [440];
+   const start = audioContext.currentTime;
+   notes.forEach((frequency, index) => {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    const t = start + index * .11;
+    oscillator.type = 'sine';
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(.0001, t);
+    gain.gain.exponentialRampToValueAtTime(.085, t + .025);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + .17);
+    oscillator.connect(gain); gain.connect(audioContext.destination);
+    oscillator.start(t); oscillator.stop(t + .18);
+    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+   });
+  } catch { /* Audio is optional. */ }
+ }
+ const polishStyle = document.createElement('style');
+ polishStyle.textContent = `
+ .game-header { flex-wrap: wrap; align-items: center; }
+ .game-header > div { flex: 1 1 150px; }
+ .game-header .playlearn-audio { font-size: .72rem; padding: 6px 9px; white-space: nowrap; }
+ .feedback.pl-feedback-good { border-left: 3px solid #a8eab7; padding-left: 10px; color: #caffd7; }
+ .feedback.pl-feedback-retry { border-left: 3px solid #ffca77; padding-left: 10px; color: #ffe1b7; }
+ .feedback.pl-feedback-step { border-left: 3px solid #78caff; padding-left: 10px; }
+ .result-content { position: relative; overflow: hidden; }
+ #result[data-victory="true"] .result-icon { box-shadow: 0 0 38px #a8eab777; }
+ #result[data-victory="true"] .result-content > :not(.pl-confetti) { position: relative; z-index: 1; }
+ .pl-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+ .pl-confetti i { position: absolute; top: -12px; width: 7px; height: 12px; border-radius: 2px; animation: pl-fall 1.7s ease-in both; }
+ @keyframes pl-fall { from { transform: translateY(-15px) rotate(0deg); opacity: 1; } to { transform: translateY(430px) rotate(530deg); opacity: 0; } }
+ @media (prefers-reduced-motion: reduce) { .pl-confetti { display: none; } }
+ `;
+ document.head.append(polishStyle);
+ function feedbackCue(kind) {
+  const feedback = $('feedback');
+  feedback.classList.remove('pl-feedback-good', 'pl-feedback-retry', 'pl-feedback-step');
+  feedback.classList.add('pl-feedback-' + kind);
+  playCue(kind);
+ }
+ function celebrate(won) {
+  result.dataset.victory = String(won);
+  result.querySelector('.pl-confetti')?.remove();
+  playCue(won ? 'win' : 'retry');
+  if (!won || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const confetti = document.createElement('div');
+  confetti.className = 'pl-confetti';
+  confetti.setAttribute('aria-hidden', 'true');
+  const colors = ['#a8eab7', '#78caff', '#ffca77', '#d6afff'];
+  for (let i = 0; i < 24; i++) {
+   const piece = document.createElement('i');
+   piece.style.left = (i * 37 % 100) + '%';
+   piece.style.background = colors[i % colors.length];
+   piece.style.animationDelay = (i % 7 * .08) + 's';
+   confetti.append(piece);
+  }
+  result.querySelector('.result-content')?.prepend(confetti);
+ }
+
+
 function updateMovement() {
  const pressed = new Set([...heldKeys.values(), ...heldPointers.values()]);
  let x = 0;
@@ -124,6 +215,7 @@ function showState() {
 
 function start(spec) {
  missionRevision++;
+ $('feedback').classList.remove('pl-feedback-good', 'pl-feedback-retry', 'pl-feedback-step');
  game = spec;
  stations = stationsFor(game);
  state = game.mechanic ? newMechanicState() : initialState(game);
@@ -179,7 +271,8 @@ function interact(index = nearby) {
   const update = deliverAt(game, state, index);
   state = update.state;
   if (update.feedback) $('feedback').textContent = update.feedback;
-  if (state.delivered.length > previous.delivered.length) world?.activate(index);
+  if (state.delivered.length > previous.delivered.length) { world?.activate(index); feedbackCue('good'); }
+  else if (state.turns > previous.turns) feedbackCue(previous.held === null && state.held !== null ? 'step' : 'retry');
   updateResult();
   return;
  }
@@ -200,6 +293,7 @@ function interact(index = nearby) {
  });
  const routeResult = state.progress > before.progress ? game.route[before.progress].result : null;
  $('feedback').textContent = [action.explanation, routeResult, ...deltas].filter(Boolean).join(' · ');
+ feedbackCue(routeResult ? 'good' : 'step');
  updateResult();
 }
 
@@ -218,6 +312,7 @@ function updateResult() {
    : won ? game.lesson : 'Revisa la ruta y las metas del mundo para probar otra estrategia.';
   result.returnValue = '';
   result.showModal();
+  celebrate(won);
  }
 }
 
@@ -228,6 +323,7 @@ $('launch-trial').onclick = () => {
  const revision = missionRevision;
  state = update.state;
  $('feedback').textContent = update.trial.distance + ' m. ' + update.feedback;
+ feedbackCue(state.won ? 'good' : 'retry');
  if (world) {
   trialRunning = true;
   world.runTrial(update.trial, () => {
