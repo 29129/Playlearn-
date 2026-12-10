@@ -1,27 +1,293 @@
-import * as THREE from 'three';
-const $=id=>document.getElementById(id);
-const demo={title:'Reserva natural',mission:'Recupera el equilibrio del ecosistema: aumenta la vegetación y la población de herbívoros sin agotar el agua.',lesson:'Las poblaciones dependen de los recursos y de las relaciones entre especies.',theme:'forest',turns:6,metrics:[{name:'Vegetación',initial:30,target:65,direction:'min'},{name:'Herbívoros',initial:25,target:45,direction:'min'},{name:'Agua',initial:60,target:30,direction:'min'}],actions:[{name:'Reforestar',description:'Planta árboles en la reserva.',effects:[18,4,-8],explanation:'Las plantas producen alimento y ofrecen refugio, pero necesitan agua.'},{name:'Restaurar humedal',description:'Recupera un depósito natural de agua.',effects:[4,2,20],explanation:'Los humedales almacenan agua y sostienen la biodiversidad.'},{name:'Reintroducir herbívoros',description:'Libera nuevos animales en el bosque.',effects:[-10,18,-6],explanation:'Una población de herbívoros mayor consume más vegetación.'},{name:'Proteger hábitat',description:'Reduce las perturbaciones.',effects:[9,8,0],explanation:'La protección del hábitat favorece la recuperación de las poblaciones.'}]};
-let spec=demo,values=[],steps=0,finished=false,sourceFile=null,renderer,scene,camera,world,marker,clock=0,stations=[],populations=[],destination=null,animStarted=false;
-const palette={forest:[0x75b985,0x344e3c,0xb9e39f],city:[0x8294b6,0x46566a,0xb9d9f3],space:[0x776ac0,0x37304d,0x99b8ff],lab:[0x78b9b8,0x335d66,0x9de7dc]};
-function mesh(g,c,x,y,z){const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c,roughness:.8}));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;return m}
-function box(w,h,d,c,x,y,z){return mesh(new THREE.BoxGeometry(w,h,d),c,x,y,z)}
-function setup(){try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.setClearColor(0x152237);$('stage').replaceChildren(renderer.domElement);scene=new THREE.Scene();scene.fog=new THREE.Fog(0x152237,27,65);camera=new THREE.PerspectiveCamera(42,1,.1,100);camera.position.set(13,15,17);camera.lookAt(0,0,0);scene.add(new THREE.HemisphereLight(0xc5eaff,0x49604c,2.4));let sun=new THREE.DirectionalLight(0xfff1d5,3);sun.position.set(5,14,8);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-13;sun.shadow.camera.right=13;sun.shadow.camera.top=13;sun.shadow.camera.bottom=-13;scene.add(sun);new ResizeObserver(()=>{const w=$('stage').clientWidth,h=$('stage').clientHeight;if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}}).observe($('stage'));renderer.domElement.addEventListener('pointerdown',e=>{if(finished)return;const rect=renderer.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),camera);let hits=ray.intersectObjects(stations,true);if(hits.length){let o=hits[0].object;while(o&&o.userData.action===undefined)o=o.parent;if(o)act(o.userData.action)}});animate()}catch(e){$('stage').textContent='Vista 3D no disponible. Puedes jugar con los controles inferiores.'}}
-function animate(){if(!renderer)return;requestAnimationFrame(animate);clock+=.025;if(marker){marker.position.y=.35+Math.sin(clock*2)*.07;if(destination){marker.position.x+=(destination.x-marker.position.x)*.13;marker.position.z+=(destination.z-marker.position.z)*.13;marker.rotation.y=Math.atan2(destination.x-marker.position.x,destination.z-marker.position.z)}}renderer.render(scene,camera)}
+import { applyAction, initialState, meetsTarget, missionComplete, validateGame } from './lib/game.js';
+import { demo } from './lib/demo.js';
+import { createWorld } from './lib/world.js';
 
-function tree(x,z,i){let g=new THREE.Group();g.position.set(x,0,z);g.add(box(.19,.8,.19,0x805736,0,.4,0));g.add(mesh(new THREE.ConeGeometry(.57,1.2,6),[0x296b4b,0x388d54,0x64a751][i%3],0,1,0));g.add(mesh(new THREE.ConeGeometry(.41,.85,6),0x65a96b,0,1.55,0));return g}
-function animal(x,z,predator){let g=new THREE.Group();g.position.set(x,0,z);const c=predator?0x7f8496:0xe7c49e;g.add(box(.48,.42,.75,c,0,.49,0));g.add(box(.33,.33,.35,c,0,.66,.42));for(const a of [-.15,.15])for(const b of [-.24,.24])g.add(box(.09,.3,.09,c,a,.19,b));for(const a of [-.1,.1])g.add(mesh(new THREE.ConeGeometry(.095,predator?.26:.38,4),c,a,.91,.45));return g}
-function makeScenery(){const locations=[[-6,-6],[-2,-6],[0,-6],[2,-6],[6,-6],[-6,-2],[-6,0],[-6,2],[6,-2],[6,0],[6,2],[-6,6],[-2,6],[0,6],[2,6],[6,6],[-2,-2],[2,-2],[-2,2],[2,2]];
-if(spec.theme==='forest'){const pond=mesh(new THREE.CylinderGeometry(1.5,1.5,.04,14),0x55a8cc,0,.07,0);pond.scale.z=.72;world.add(pond);for(let i=0;i<12;i++){let [x,z]=locations[i];let g=tree(x,z,i);world.add(g);populations.push({g,metric:0,threshold:(i+1)*7})}for(let i=0;i<7;i++){let [x,z]=locations[12+i];let g=animal(x,z,false);world.add(g);populations.push({g,metric:1,threshold:(i+1)*12})}for(let i=0;i<5;i++){let [x,z]=locations[4+i];let g=animal(x+.65,z+.7,true);world.add(g);populations.push({g,metric:2,threshold:(i+1)*17})}const names=spec.metrics.map(m=>m.name.toLowerCase());const indexes=[names.findIndex(n=>/veget|plant|árbol|bosque|flora/.test(n)),names.findIndex(n=>/herbív|herbiv|presa|conejo/.test(n)),names.findIndex(n=>/depred|lobo|carnív/.test(n))];for(const p of populations){let index=indexes[p.metric];p.metric=index;}let water=names.findIndex(n=>/agua|humedal/.test(n));if(water>=0)populations.push({g:pond,metric:water,threshold:10});}
-else {for(let i=0;i<15;i++){let [x,z]=locations[i];let g=new THREE.Group();g.position.set(x,0,z);let c=[0x69c9c8,0xe4b46d,0xb8a4f2][i%3];if(spec.theme==='city'){let h=.7+(i%4)*.5;g.add(box(.9,h,.85,c,0,h/2,0));for(let j=0;j<2;j++)g.add(box(.16,.18,.025,0xeaf4ff,(j-.5)*.4,h*.65,.44))}else if(spec.theme==='space'){g.add(mesh(new THREE.IcosahedronGeometry(.3+(i%3)*.1,0),c,0,.55+(i%3)*.35,0))}else{g.add(box(.7,.7,.7,c,0,.35,0));g.add(mesh(new THREE.CylinderGeometry(.12,.18,.45,8),0xe2fcff,0,.88,0))}world.add(g);populations.push({g,metric:i%3,threshold:(Math.floor(i/3)+1)*18})}}}
-function updateScenery(){for(const p of populations)p.g.visible=p.metric<0||values[p.metric]>=p.threshold}
-function labelStation(n){let c=document.createElement('canvas');c.width=128;c.height=128;let ctx=c.getContext('2d');ctx.fillStyle='#172738';ctx.beginPath();ctx.arc(64,64,49,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#a6f5c8';ctx.lineWidth=6;ctx.stroke();ctx.fillStyle='#ffffff';ctx.font='bold 64px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(n),64,67);let t=new THREE.CanvasTexture(c);let sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false}));sprite.scale.set(1.05,1.05,1);sprite.position.set(0,3.3,0);return sprite}
+const $ = id => document.getElementById(id);
+const gamePanel = document.querySelector('.game');
+const movement = $('movement');
+const touchButtons = [...movement.querySelectorAll('button')];
+const result = $('result');
+const directions = {
+ up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]
+};
+const movementKeys = {
+ w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down',
+ a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right'
+};
+const stationColors = ['#79efb7', '#78caff', '#ffca77', '#d6afff'];
+const heldKeys = new Map();
+const heldPointers = new Map();
 
-function build(){if(!renderer)return;if(world){world.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose()}});scene.remove(world)}world=new THREE.Group();scene.add(world);stations=[];populations=[];destination=null;const [base,dark,light]=palette[spec.theme]||palette.forest;world.add(box(14,.7,14,dark,0,-.45,0));world.add(box(13.6,.15,13.6,base,0,-.05,0));for(let x=-6;x<=6;x+=2){world.add(box(.035,.02,13,light,x,.04,0));world.add(box(13,.02,.035,light,0,.04,x))}
-makeScenery();const pos=[[-4,-4],[4,-4],[-4,4],[4,4]];for(let i=0;i<spec.actions.length;i++){const [x,z]=pos[i];const g=new THREE.Group();g.position.set(x,0,z);g.userData.action=i;g.add(box(2.7,.26,2.7,[0x318b86,0x8d6bc7,0xc99550,0x5298c8][i],0,.13,0));let item;if(spec.theme==='forest'){g.add(box(.28,1.3,.28,0x806343,0,.8,0));item=mesh(new THREE.ConeGeometry(.9,1.8,6),[0x387b60,0x529e79,0x80bb7d,0x2b7053][i],0,1.65,0)}else if(spec.theme==='space'){item=mesh(new THREE.IcosahedronGeometry(.95,1),[0xb0abef,0x79d5e3,0xfacb78,0xd69be4][i],0,1.5,0)}else {g.add(box(1.2,1.5+i*.23,1.2,0x5a698a,0,.85,0));item=box(1.3,.25,1.3,[0x79d7cf,0xa69be8,0xf0bf72,0x7ebbee][i],0,1.6+i*.23,0)}g.add(item);g.add(labelStation(i+1));world.add(g);stations.push(g)}
-marker=new THREE.Group();marker.add(mesh(new THREE.CapsuleGeometry(.25,.6,4,8),0xf4d397,0,.5,0));marker.add(mesh(new THREE.SphereGeometry(.29,12,12),0xffe5bd,0,1.03,0));marker.add(box(.48,.45,.38,0x314871,0,.45,-.2));marker.position.set(0,.6,0);world.add(marker)}
-function show(){ updateScenery();$('title').textContent=spec.title;$('mission').textContent=spec.mission;$('turn').textContent='Turno '+steps+' / '+spec.turns;$('stats').replaceChildren();spec.metrics.forEach((m,i)=>{let div=document.createElement('div');div.className='stat';let n=document.createElement('span');n.textContent=m.name;let b=document.createElement('b');b.textContent=values[i]+' / '+m.target;let track=document.createElement('div');track.className='bar';let bar=document.createElement('i');bar.style.width=values[i]+'%';bar.style.background=(m.direction==='min'?values[i]>=m.target:values[i]<=m.target)?'#83f4b5':'#e7b870';track.append(bar);let t=document.createElement('span');t.textContent=m.direction==='min'?'Meta ≥ '+m.target:'Meta ≤ '+m.target;div.append(n,b,track,t);$('stats').append(div)});$('actions').replaceChildren();spec.actions.forEach((a,i)=>{const b=document.createElement('button');b.type='button';b.className='action';b.disabled=finished;b.textContent=(i+1)+'. '+a.name;const d=document.createElement('small');d.textContent=a.description;b.append(d);b.onclick=()=>act(i);$('actions').append(b)})}
-function start(s){spec=s;values=s.metrics.map(m=>m.initial);steps=0;finished=false;$('feedback').textContent='Elige una acción o toca una estación del mundo 3D. Cada decisión modifica el sistema.';$('result').classList.add('hidden');build();show()}
-function act(i){if(finished||!spec.actions[i])return;const a=spec.actions[i];steps++;values=values.map((v,k)=>Math.max(0,Math.min(100,v+a.effects[k])));if(marker){destination={x:stations[i]?.position.x||0,z:(stations[i]?.position.z||0)+1.5}}const won=spec.metrics.every((m,i)=>m.direction==='min'?values[i]>=m.target:values[i]<=m.target);$('feedback').textContent=a.explanation+' · '+a.effects.map((v,k)=>spec.metrics[k].name+' '+(v>0?'+':'')+v).join(' · ');if(won||steps>=spec.turns){finished=true;$('result').classList.remove('hidden');$('result').textContent=(won?'¡Misión completada! ':'Se agotaron los turnos. Prueba otra estrategia. ')+spec.lesson}show()}
-$('reset').onclick=()=>start(spec);$('demo').onclick=()=>{start(demo);$('status').textContent='Ejemplo integrado (no generado por IA).'};$('file').onchange=async()=>{sourceFile=$('file').files[0];if(!sourceFile)return;if(sourceFile.size>20000){$('status').textContent='Máximo 20 KB de texto.';$('file').value='';return}try{$('topic').value=(await sourceFile.text()).slice(0,12000);$('status').textContent='Apuntes cargados.'}catch{$('status').textContent='No se pudo leer el archivo.'}};
-$('form').onsubmit=async e=>{e.preventDefault();const topic=$('topic').value.trim();if(topic.length<10){$('status').textContent='Describe el tema con al menos 10 caracteres.';return}$('generate').disabled=true;$('status').textContent='La IA está creando tu misión…';try{const res=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic})});const data=await res.json();if(!res.ok)throw Error(data.error||'No se pudo generar la misión');start(data.game);if(innerWidth<800)$('title').scrollIntoView({behavior:'smooth',block:'start'});$('status').textContent='Misión generada y guardada en Supabase.'}catch(err){$('status').textContent=err.message+' Puedes probar el ejemplo.'}finally{$('generate').disabled=false}};
-setup();start(demo);
+let game, state, world;
+let nearby = -1;
+let finished = false;
+let missionRevision = 0;
+
+function updateMovement() {
+ const pressed = new Set([...heldKeys.values(), ...heldPointers.values()]);
+ let x = 0;
+ let z = 0;
+ for (const direction of pressed) {
+  x += directions[direction][0];
+  z += directions[direction][1];
+ }
+ for (const button of touchButtons) {
+  button.classList.toggle('is-pressed', pressed.has(button.dataset.direction));
+ }
+ world?.move(x, z);
+}
+
+function clearMovement() {
+ heldKeys.clear();
+ heldPointers.clear();
+ updateMovement();
+}
+
+function showInteraction() {
+ const button = $('interact');
+ button.disabled = finished || nearby < 0;
+ button.textContent = finished ? 'Misión finalizada'
+  : nearby < 0 ? 'Acércate a una estación' : game.actions[nearby].name;
+}
+
+function showStats() {
+ $('stats').replaceChildren(...game.metrics.map((metric, index) => {
+  const value = state.values[index];
+  const card = document.createElement('div');
+  card.className = 'stat';
+  card.classList.toggle('is-met', meetsTarget(metric, value));
+  const name = document.createElement('span');
+  name.textContent = metric.name;
+  const number = document.createElement('b');
+  number.textContent = String(value);
+  const progress = document.createElement('progress');
+  progress.max = 100;
+  progress.value = value;
+  progress.setAttribute('aria-label', metric.name);
+  const goal = document.createElement('span');
+  goal.textContent = 'Meta ' + (metric.direction === 'min' ? '≥ ' : '≤ ') + metric.target;
+  card.append(name, number, progress, goal);
+  return card;
+ }));
+}
+
+function showState() {
+ const next = game.route?.[state.progress];
+ $('turn').textContent = 'Turno ' + state.turns + ' / ' + game.turns;
+ if (game.route) {
+  $('route-count').textContent = state.progress + ' / ' + game.route.length;
+  $('route-step').textContent = next
+   ? 'Estación ' + (next.station + 1) + ' · ' + next.instruction
+   : 'Ruta completa. Comprueba las metas del mundo.';
+  $('route-cargo').textContent = state.progress ? game.route[state.progress - 1].result : '';
+ }
+ Array.from($('actions').children).forEach((item, index) => {
+  item.toggleAttribute('data-next', next?.station === index);
+  const action = item.querySelector('button');
+  if (action) action.disabled = finished;
+ });
+ world?.sync(state.values, state.progress, next?.station, game.route?.length ?? 0);
+ showInteraction();
+ showStats();
+}
+
+function start(spec) {
+ missionRevision++;
+ game = spec;
+ state = initialState(game);
+ nearby = -1;
+ finished = false;
+ clearMovement();
+ $('title').textContent = game.title;
+ $('mission').textContent = game.mission;
+ $('mission-mode').textContent = game === demo ? 'Misión de demostración' : 'Misión generada';
+ $('route').hidden = !game.route;
+ $('feedback').textContent = world
+  ? 'Explora el mapa y acércate a una estación para actuar.'
+  : 'Vista 3D no disponible. Usa el listado de estaciones para jugar.';
+ $('actions').replaceChildren(...game.actions.map((action, index) => {
+  const item = document.createElement('li');
+  item.className = 'station';
+  item.style.setProperty('--station-color', stationColors[index]);
+  const number = document.createElement('span');
+  number.className = 'station-number';
+  number.textContent = String(index + 1);
+  const text = document.createElement('div');
+  const name = document.createElement(world ? 'strong' : 'button');
+  name.textContent = action.name;
+  if (!world) {
+   name.type = 'button';
+   name.onclick = () => interact(index);
+  }
+  const description = document.createElement('small');
+  description.textContent = action.description;
+  text.append(name, description);
+  item.append(number, text);
+  return item;
+ }));
+ world?.build(game);
+ showState();
+}
+
+function interact(index = nearby) {
+ if (finished || !game.actions[index]) return;
+ if (world && nearby !== index) {
+  $('feedback').textContent = 'Acércate a la estación ' + (index + 1) + ' para interactuar.';
+  return;
+ }
+ const before = state;
+ const action = game.actions[index];
+ state = applyAction(game, state, index);
+ world?.activate(index);
+ const deltas = state.values.flatMap((value, i) => {
+  const delta = value - before.values[i];
+  return delta ? [game.metrics[i].name + ' ' + (delta > 0 ? '+' : '') + delta] : [];
+ });
+ const routeResult = state.progress > before.progress ? game.route[before.progress].result : null;
+ $('feedback').textContent = [action.explanation, routeResult, ...deltas].filter(Boolean).join(' · ');
+ const won = missionComplete(game, state);
+ finished = won || state.turns === game.turns;
+ showState();
+ if (finished) {
+  clearMovement();
+  $('result-icon').textContent = won ? '✓' : '↻';
+  $('result-turns').textContent = state.turns + ' / ' + game.turns + ' turnos';
+  $('result-title').textContent = won ? '¡Misión completada!' : 'Se agotaron los turnos';
+  $('result-lesson').textContent = won ? game.lesson : 'Revisa la ruta y las metas del mundo para probar otra estrategia.';
+  result.returnValue = '';
+  result.showModal();
+ }
+}
+
+function inGame(event) {
+ if (event.target.closest('input, textarea, select, [contenteditable]')) return false;
+ const viewport = $('stage').getBoundingClientRect();
+ return viewport.bottom > 0 && viewport.top < innerHeight;
+}
+
+document.addEventListener('keydown', event => {
+ if (!world || finished || !inGame(event) || event.altKey || event.ctrlKey || event.metaKey) return;
+ const key = event.key.toLowerCase();
+ if (movementKeys[key]) {
+  event.preventDefault();
+  heldKeys.set(key, movementKeys[key]);
+  updateMovement();
+ } else if (key === 'e' && !event.repeat) {
+  event.preventDefault();
+  interact();
+ }
+});
+document.addEventListener('keyup', event => {
+ if (heldKeys.delete(event.key.toLowerCase())) updateMovement();
+});
+window.addEventListener('blur', clearMovement);
+document.addEventListener('visibilitychange', () => {
+ if (document.hidden) clearMovement();
+});
+document.addEventListener('focusin', event => {
+ if (event.target.closest('input, textarea, select, [contenteditable]')) clearMovement();
+});
+
+for (const button of touchButtons) {
+ button.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || finished) return;
+  event.preventDefault();
+  button.setPointerCapture(event.pointerId);
+  heldPointers.set(event.pointerId, button.dataset.direction);
+  updateMovement();
+ });
+ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  button.addEventListener(type, event => {
+   if (heldPointers.delete(event.pointerId)) updateMovement();
+  });
+ }
+}
+
+$('interact').onclick = () => interact();
+$('reset').onclick = () => start(game);
+result.addEventListener('close', () => {
+ if (result.returnValue === 'retry') start(game);
+ $('reset').focus({ preventScroll: true });
+});
+
+$('demo').onclick = () => {
+ start(demo);
+ $('status').textContent = 'Demo integrada cargada.';
+ gamePanel.scrollIntoView({ block: 'start' });
+};
+
+$('file').onchange = async () => {
+ const file = $('file').files[0];
+ if (!file) return;
+ if (file.size > 20000) {
+  $('status').textContent = 'Máximo 20 KB de texto.';
+  $('file').value = '';
+  return;
+ }
+ try {
+  const content = (await file.text()).slice(0, 12000);
+  if ($('file').files[0] !== file) return;
+  $('topic').value = content;
+  $('status').textContent = 'Apuntes cargados.';
+ } catch {
+  $('status').textContent = 'No se pudo leer el archivo.';
+ }
+};
+
+$('form').onsubmit = async event => {
+ event.preventDefault();
+ const topic = $('topic').value.trim();
+ if (topic.length < 10) {
+  $('status').textContent = 'Describe el tema con al menos 10 caracteres.';
+  return;
+ }
+ const requestedDuring = missionRevision;
+ const stateAtRequest = state;
+ $('generate').disabled = true;
+ $('status').textContent = 'Creando tu misión…';
+ try {
+  const response = await fetch('/api/generate', {
+   method: 'POST',
+   headers: { 'Content-Type': 'application/json' },
+   body: JSON.stringify({ topic })
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !validateGame(data?.game)) {
+   throw Error(data?.error || 'No se pudo generar una misión jugable.');
+  }
+  if (missionRevision !== requestedDuring || state !== stateAtRequest || result.open) {
+   // Keep the active mission if the player continued while generation was pending.
+   const load = document.createElement('button');
+   load.type = 'button';
+   load.textContent = 'Jugar la misión generada';
+   load.onclick = () => {
+    start(data.game);
+    $('status').textContent = 'Misión cargada.';
+    gamePanel.scrollIntoView({ block: 'start' });
+   };
+   $('status').replaceChildren(load);
+   return;
+  }
+  start(data.game);
+  $('status').textContent = 'Misión generada y guardada en Supabase.';
+  gamePanel.scrollIntoView({ block: 'start' });
+ } catch (error) {
+  $('status').textContent = error.message + ' Puedes jugar la demo.';
+ } finally {
+  $('generate').disabled = false;
+ }
+};
+
+try {
+ world = createWorld($('stage'), $('radar'), {
+  onNearby(index) {
+   nearby = index;
+   showInteraction();
+  },
+  onSelect: interact
+ });
+} catch {
+ gamePanel.classList.add('no-webgl');
+ $('stage').textContent = 'Vista 3D no disponible';
+}
+start(demo);
