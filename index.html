@@ -7,8 +7,38 @@
   <meta name="description" content="Convierte apuntes en misiones educativas interactivas en 3D.">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/welcome.css">
 </head>
 <body>
+  <main id="welcome" class="welcome" aria-labelledby="welcome-title">
+    <div class="welcome-art" aria-hidden="true">
+      <div class="welcome-fallback">
+        <span class="welcome-planet"></span>
+        <span class="welcome-island"></span>
+        <span class="welcome-island welcome-island--small"></span>
+      </div>
+      <div id="welcome-scene" class="welcome-scene"></div>
+    </div>
+    <div class="welcome-inner">
+      <div class="welcome-content">
+        <p class="welcome-brand">PLAY<span>LEARN</span><i aria-hidden="true"></i></p>
+        <h1 id="welcome-title">Si puedes estudiarlo,<br> <em>puedes jugarlo</em></h1>
+        <p class="welcome-description">Transforma tus apuntes en videojuegos interactivos mediante inteligencia artificial</p>
+        <div class="welcome-actions">
+          <button id="welcome-play" type="button"><span class="welcome-play-icon" aria-hidden="true"></span> Comenzar a jugar</button>
+          <button id="welcome-demo" class="welcome-secondary" type="button">Explorar demo <span class="welcome-arrow-icon" aria-hidden="true"></span></button>
+        </div>
+        <p id="welcome-status" role="status"></p>
+        <ul class="welcome-features" aria-label="Características">
+          <li><span aria-hidden="true">✧</span> Inteligencia artificial</li>
+          <li><span aria-hidden="true">◇</span> Mundos 3D</li>
+          <li><span aria-hidden="true">⌁</span> Aprendizaje interactivo</li>
+        </ul>
+      </div>
+      <footer class="welcome-footer"><span class="welcome-supabase" aria-hidden="true"></span> Powered by Supabase</footer>
+    </div>
+  </main>
+  <div id="playlearn-app" hidden>
   <header class="site-header">
     <a class="brand" href="./" aria-label="PlayLearn, inicio">play<span>learn</span>.</a>
     <span class="event">Supabase Builder Day</span>
@@ -19,7 +49,7 @@
         <div class="game-header">
           <div>
             <p class="eyebrow" id="mission-mode">Misión de demostración</p>
-            <h1 id="title">Reserva natural</h1>
+            <h1 id="title" tabindex="-1">Reserva natural</h1>
           </div>
           <span class="turn" id="turn"></span>
         </div>
@@ -57,7 +87,7 @@
       </section>
 
       <aside class="creator" aria-labelledby="creator-title">
-        <h2 id="creator-title">Crea una misión</h2>
+        <h2 id="creator-title" tabindex="-1">Crea una misión</h2>
         <p>Convierte un tema o tus apuntes en un desafío jugable.</p>
         <form id="form">
           <label for="topic">Tema o apuntes</label>
@@ -84,6 +114,7 @@
       </form>
     </div>
   </dialog>
-  <script type="module" src="/src.js"></script>
+  </div>
+  <script type="module" src="/welcome.js"></script>
 </body>
 </html>
